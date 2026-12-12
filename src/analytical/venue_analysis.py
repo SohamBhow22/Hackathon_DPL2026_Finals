@@ -126,7 +126,9 @@ def build_venue_season_profile(con):
 
             AVG(innings_wickets) AS avg_wickets_per_innings,
 
-            AVG(innings_run_rate) AS avg_innings_run_rate,
+            SUM(innings_runs) * 6.0
+                / NULLIF(SUM(legal_balls), 0)
+                AS avg_innings_run_rate,
 
             MEDIAN(innings_run_rate) AS median_innings_run_rate,
 
@@ -269,13 +271,26 @@ def create_venue_charts(venue_df, innings_df, phase_df):
         .index
     )
 
-    chart_data = venue_df[
-        venue_df["ground"].isin(top_venues)
-    ].groupby("ground", as_index=False).agg(
-        matches=("matches", "sum"),
-        avg_runs=("avg_runs_per_innings", "mean"),
-        avg_wickets=("avg_wickets_per_innings", "mean"),
-        avg_run_rate=("avg_innings_run_rate", "mean"),
+    # Pool season totals before calculating venue-level rates. A simple
+    # mean of season averages would give small and large seasons equal weight.
+    chart_totals = (
+        venue_df[venue_df["ground"].isin(top_venues)]
+        .groupby("ground", as_index=False)
+        .agg(
+            matches=("matches", "sum"),
+            innings=("innings", "sum"),
+            total_runs=("total_runs", "sum"),
+            total_wickets=("total_wickets", "sum"),
+            total_legal_balls=("total_legal_balls", "sum"),
+        )
+    )
+    chart_data = chart_totals.assign(
+        avg_runs=lambda x: x["total_runs"] / x["innings"].where(x["innings"].ne(0)),
+        avg_wickets=lambda x: x["total_wickets"] / x["innings"].where(x["innings"].ne(0)),
+        avg_run_rate=lambda x: (
+            x["total_runs"] * 6.0
+            / x["total_legal_balls"].where(x["total_legal_balls"].ne(0))
+        ),
     )
 
     # Chart 1: Average innings runs by venue.
@@ -313,8 +328,14 @@ def create_venue_charts(venue_df, innings_df, phase_df):
             innings_count=("p_match", "count"),
             avg_runs=("innings_runs", "mean"),
             avg_wickets=("innings_wickets", "mean"),
-            avg_run_rate=("innings_run_rate", "mean"),
+            total_runs=("innings_runs", "sum"),
+            total_legal_balls=("legal_balls", "sum"),
         )
+    )
+
+    innings_order["avg_run_rate"] = (
+        innings_order["total_runs"] * 6.0
+        / innings_order["total_legal_balls"].where(innings_order["total_legal_balls"].ne(0))
     )
 
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -337,11 +358,22 @@ def create_venue_charts(venue_df, innings_df, phase_df):
         phase_df["ground"].isin(top_venues)
     ]
 
-    pivot = phase_data.pivot_table(
+    # Re-pool across seasons for each venue/phase before computing run rate.
+    phase_totals = (
+        phase_data.groupby(["ground", "match_phase"], as_index=False)
+        .agg(
+            total_runs=("total_runs", "sum"),
+            legal_balls=("legal_balls", "sum"),
+        )
+    )
+    phase_totals["pooled_phase_run_rate"] = (
+        phase_totals["total_runs"] * 6.0
+        / phase_totals["legal_balls"].where(phase_totals["legal_balls"].ne(0))
+    )
+    pivot = phase_totals.pivot(
         index="ground",
         columns="match_phase",
-        values="phase_run_rate",
-        aggfunc="mean"
+        values="pooled_phase_run_rate"
     )
 
     fig, ax = plt.subplots(figsize=(11, 7))

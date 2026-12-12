@@ -179,7 +179,7 @@ def build_bowling_profile(con: duckdb.DuckDBPyConnection) -> None:
             SUM(
                 CASE
                     WHEN is_legal_delivery
-                     AND COALESCE(calculated_bowler_runs, 0) = 0
+                     AND COALESCE(calculated_delivery_runs, 0) = 0
                     THEN 1
                     ELSE 0
                 END

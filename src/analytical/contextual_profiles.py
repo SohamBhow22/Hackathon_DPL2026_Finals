@@ -65,7 +65,7 @@ def build_phase_batting_profile(con: duckdb.DuckDBPyConnection) -> None:
                 SUM(
                     CASE
                         WHEN COALESCE(ballfaced, 0) = 1
-                        AND COALESCE(score, 0) = 0
+                        AND COALESCE(batruns, 0) = 0
                         THEN 1
                         ELSE 0
                     END
@@ -205,7 +205,7 @@ def build_phase_bowling_profile(con: duckdb.DuckDBPyConnection) -> None:
             SUM(
                 CASE
                     WHEN is_legal_delivery
-                    AND COALESCE(score, 0) = 0
+                    AND COALESCE(calculated_delivery_runs, 0) = 0
                     THEN 1
                     ELSE 0
                 END
@@ -272,12 +272,18 @@ def build_phase_bowling_profile(con: duckdb.DuckDBPyConnection) -> None:
     """)
 
 
+
 def build_batting_position_profile(con: duckdb.DuckDBPyConnection) -> None:
     """
     Infer batting position from the order in which each player first
     appears as striker in an innings.
 
     This is observed striker-entry order, not official scorecard order.
+
+    Position-attributed dismissals include only dismissals where the
+    dismissed player was the striker. Non-striker dismissals remain
+    included in the overall batting profile, but are not assigned to
+    an inferred batting position.
     """
 
     con.execute("""
@@ -373,6 +379,10 @@ def build_batting_position_profile(con: duckdb.DuckDBPyConnection) -> None:
             FROM IPL_ANALYTICAL_DELIVERIES
 
             WHERE dismissed_player_id IS NOT NULL
+
+              -- Only attribute dismissals to a position when
+              -- the dismissed player was the striker.
+              AND p_bat = dismissed_player_id
 
             GROUP BY
                 year,
